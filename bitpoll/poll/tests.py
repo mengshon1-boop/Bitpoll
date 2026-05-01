@@ -71,7 +71,10 @@ class VoteDuplicateTest(TestCase):
         self.assertEqual(vote2.comment, 'Second vote')
         self.assertEqual(vote1.id, vote2.id)
     
-    def test_anonymous_vote_creates_new_records(self):
+    def test_anonymous_vote_edit_by_id_updates_instead_of_creates(self):
+        self.poll.allow_unauthenticated_vote_changes = True
+        self.poll.save()
+        
         vote_url = reverse('poll_vote', args=[self.poll.url])
         
         response1 = self.client.post(vote_url, {
@@ -83,14 +86,21 @@ class VoteDuplicateTest(TestCase):
         self.assertEqual(response1.status_code, 302)
         self.assertEqual(Vote.objects.filter(poll=self.poll, anonymous=True).count(), 1)
         
+        vote = Vote.objects.get(poll=self.poll, anonymous=True)
+        self.assertEqual(vote.comment, 'First anonymous')
+        
         response2 = self.client.post(vote_url, {
+            'vote_id': str(vote.id),
             str(self.choice.id): str(self.choice_value.id),
             'anonymous': 'on',
-            'comment': 'Second anonymous',
+            'comment': 'Edited anonymous',
         })
         
         self.assertEqual(response2.status_code, 302)
-        self.assertEqual(Vote.objects.filter(poll=self.poll, anonymous=True).count(), 2)
+        self.assertEqual(Vote.objects.filter(poll=self.poll, anonymous=True).count(), 1)
+        
+        vote.refresh_from_db()
+        self.assertEqual(vote.comment, 'Edited anonymous')
     
     def test_name_vote_duplicate_updates_existing(self):
         vote_url = reverse('poll_vote', args=[self.poll.url])
