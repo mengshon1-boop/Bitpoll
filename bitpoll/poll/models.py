@@ -294,6 +294,15 @@ class Vote(models.Model):
     poll = models.ForeignKey(Poll, on_delete=models.CASCADE, db_index=True)
     user = models.ForeignKey(BitpollUser, on_delete=models.CASCADE, null=True, blank=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['poll', 'user'],
+                condition=models.Q(user__isnull=False),
+                name='unique_vote_per_user_per_poll'
+            ),
+        ]
+
     def can_edit(self, user: BitpollUser) -> bool:
         """
         Determine if the user can edit the Vote
