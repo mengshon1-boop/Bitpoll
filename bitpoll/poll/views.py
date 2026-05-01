@@ -785,7 +785,17 @@ def vote(request, poll_url, vote_id=None):
         )
         return redirect('poll', poll_url)
 
-    if not current_poll.can_vote(request.user, request, vote_id is not None):
+    existing_vote = None
+    is_edit = vote_id is not None
+    
+    if vote_id:
+        existing_vote = get_object_or_404(Vote, pk=vote_id, poll=current_poll)
+    elif request.user.is_authenticated:
+        existing_vote = Vote.objects.filter(poll=current_poll, user=request.user).first()
+        if existing_vote:
+            is_edit = True
+
+    if not current_poll.can_vote(request.user, request, is_edit):
         if current_poll.require_login and not request.user.is_authenticated:
             return redirect_to_login(reverse('poll_vote', args=[poll_url]))
         else:
@@ -794,18 +804,56 @@ def vote(request, poll_url, vote_id=None):
     tz_activate(current_poll.get_tz_name(request.user))
 
     if request.method == 'POST':
-        vote_id = request.POST.get('vote_id', None)
-        if vote_id:
-            current_vote = get_object_or_404(Vote, pk=vote_id, poll=current_poll)
+        post_vote_id = request.POST.get('vote_id', None)
+        
+        if post_vote_id:
+            current_vote = get_object_or_404(Vote, pk=post_vote_id, poll=current_poll)
             if not current_vote.can_edit(request.user):
-                # the vote belongs to an user and it is not the authenticated user
-                return HttpResponseForbidden()  # todo: better errorpage?
+                return HttpResponseForbidden()
+            is_edit = True
+        elif request.user.is_authenticated:
+            existing_vote = Vote.objects.filter(poll=current_poll, user=request.user).first()
+            if existing_vote:
+                if existing_vote.can_edit(request.user):
+                    current_vote = existing_vote
+                    is_edit = True
+                else:
+                    messages.error(request, _("You have already voted and cannot edit your vote."))
+                    return redirect('poll', poll_url)
+            else:
+                current_vote = Vote(poll=current_poll)
+                is_edit = False
+        elif 'anonymous' not in request.POST:
+            name = request.POST.get('name', '').strip()
+            if name and current_poll.one_vote_per_user:
+                existing_vote = Vote.objects.filter(
+                    poll=current_poll, 
+                    name=name, 
+                    user__isnull=True, 
+                    anonymous=False
+                ).first()
+                if existing_vote:
+                    if existing_vote.can_edit(request.user):
+                        current_vote = existing_vote
+                        is_edit = True
+                    else:
+                        messages.error(request, _("A vote with this name already exists and cannot be edited."))
+                        return redirect('poll', poll_url)
+                else:
+                    current_vote = Vote(poll=current_poll)
+                    is_edit = False
+            else:
+                current_vote = Vote(poll=current_poll)
+                is_edit = False
         else:
             current_vote = Vote(poll=current_poll)
+            is_edit = False
+        
         current_vote.date_created = now()
         current_vote.comment = request.POST.get('comment')
-        if vote_id:
-            # leave the name as it was
+        if is_edit and not request.user.is_authenticated and 'anonymous' not in request.POST:
+            pass
+        elif is_edit:
             pass
         elif 'anonymous' in request.POST:
             current_vote.name = 'Anonymous'
@@ -876,10 +924,8 @@ def vote(request, poll_url, vote_id=None):
                                                       'changes in the poll. Please correct your vote.'))
 
                         if not error_msg:
-                            if vote_id:
+                            if is_edit:
                                 VoteChoice.objects.filter(vote=current_vote).delete()
-                                # todo: nochmal prüfen ob das wirjklich das tut was es soll, also erst alles löschen und dann neu anlegen
-                                # todo eventuell eine transaktion drum machen? wegen falls das eventuell dazwischen abbricht?
                             else:
                                 for current_watch in current_poll.pollwatch_set.all():
                                     current_watch.send(request=request, vote=current_vote)
