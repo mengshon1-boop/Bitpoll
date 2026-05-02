@@ -45,6 +45,9 @@ def poll(request, poll_url: str, export: bool=False):
     """
     current_poll = get_object_or_404(Poll, url=poll_url)
 
+    if not current_poll.can_view(request.user, request):
+        return redirect('index')
+
     tz_activate(current_poll.get_tz_name(request.user))
 
     poll_votes = Vote.objects.filter(poll=current_poll).select_related('user')
@@ -193,6 +196,10 @@ def comment(request, poll_url, comment_id=None):
     :return:
     """
     current_poll = get_object_or_404(Poll, url=poll_url)
+
+    if not current_poll.can_view(request.user, request):
+        return redirect('index')
+
     if not current_poll.allow_comments:
         messages.error(request, _("Comments are disabled for this Poll"))
         return redirect('poll', poll_url)
@@ -296,7 +303,11 @@ def delete_comment(request, poll_url, comment_id):
         The user is redirected back to the poll's page.
     """
     current_poll = get_object_or_404(Poll, url=poll_url)
-    current_comment = get_object_or_404(Comment, id=comment_id)
+
+    if not current_poll.can_view(request.user, request):
+        return redirect('index')
+
+    current_comment = get_object_or_404(Comment, id=comment_id, poll=current_poll)
     error_msg = ""
 
     if request.method == 'POST':
@@ -944,7 +955,11 @@ def vote(request, poll_url, vote_id=None):
 
 def vote_assign(request, poll_url, vote_id):
     current_poll = get_object_or_404(Poll, url=poll_url)
-    current_vote = get_object_or_404(Vote, id=vote_id)
+
+    if not current_poll.can_view(request.user, request):
+        return redirect('index')
+
+    current_vote = get_object_or_404(Vote, id=vote_id, poll=current_poll)
 
     if request.method == 'POST':
         if request.user.is_authenticated and current_vote.can_edit(request.user):
@@ -991,7 +1006,11 @@ def vote_delete(request, poll_url, vote_id):
         The user is directed back to the poll's page.
     """
     current_poll = get_object_or_404(Poll, url=poll_url)
-    current_vote = get_object_or_404(Vote, id=vote_id)
+
+    if not current_poll.can_view(request.user, request):
+        return redirect('index')
+
+    current_vote = get_object_or_404(Vote, id=vote_id, poll=current_poll)
     error_msg = ""
 
     if request.method == 'POST':
