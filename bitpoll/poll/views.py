@@ -103,10 +103,21 @@ def poll(request, poll_url: str, export: bool=False):
                                         'choice': choice}
 
     # aggregate stats for the different Choice_Values per column
-    stats2 = Choice.objects.filter(poll=current_poll, deleted=False).order_by('sort_key').annotate(
-        count=Count('votechoice__value__color')).values('count', 'id', 'votechoice__value__icon',
-                                                        'votechoice__value__color', 'votechoice__value__title',
-                                                        'votechoice__value__deleted')
+    stats2 = VoteChoice.objects.filter(
+        vote__poll=current_poll,
+        choice__deleted=False,
+        value__isnull=False
+    ).values(
+        'choice__id',
+        'choice__sort_key',
+        'value__id',
+        'value__icon',
+        'value__color',
+        'value__title',
+        'value__deleted'
+    ).annotate(
+        count=Count('id')
+    ).order_by('choice__sort_key')
     #
     # use average for stats
     stats = [
@@ -118,12 +129,12 @@ def poll(request, poll_url: str, export: bool=False):
             'choices': [
                 {
                     'count': stat2['count'],
-                    'color': stat2['votechoice__value__color'],
-                    'icon': stat2['votechoice__value__icon'],
-                    'deleted': stat2['votechoice__value__deleted'],
-                    'title': stat2['votechoice__value__title']} for
+                    'color': stat2['value__color'],
+                    'icon': stat2['value__icon'],
+                    'deleted': stat2['value__deleted'],
+                    'title': stat2['value__title']} for
                 stat2 in stats2 if
-                stat2['id'] == stat['id'] and stat2['votechoice__value__color'] != None],
+                stat2['choice__id'] == stat['id'] and stat2['value__color'] is not None],
         } for stat in stats]
 
     if current_poll.current_user_is_owner(request) and current_poll.allow_unauthenticated_vote_changes:
