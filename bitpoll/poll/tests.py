@@ -4,7 +4,7 @@ from django.utils import timezone
 from datetime import timedelta
 
 from bitpoll.base.models import BitpollUser
-from bitpoll.poll.models import Poll, Choice, ChoiceValue, Vote
+from bitpoll.poll.models import Poll, Choice, ChoiceValue, Vote, VoteChoice
 from bitpoll.invitations.models import Invitation
 
 
@@ -243,9 +243,16 @@ class PrivatePollVoteEditDeleteTest(TestCase):
         self.vote = Vote.objects.create(
             name='Test Voter',
             date_created=timezone.now(),
-            comment='',
+            comment='Original comment',
             poll=self.private_poll,
             user=self.voter
+        )
+        
+        self.vote_choice = VoteChoice.objects.create(
+            comment='Choice comment',
+            value=self.choice_value,
+            vote=self.vote,
+            choice=self.choice
         )
 
     def test_voter_can_access_edit_vote_page(self):
@@ -285,6 +292,106 @@ class PrivatePollVoteEditDeleteTest(TestCase):
     def test_anonymous_cannot_access_delete_vote_page(self):
         response = self.client.get(reverse('poll_voteDelete', args=['private-poll-2', self.vote.id]))
         self.assertRedirects(response, reverse('index'), fetch_redirect_response=False)
+
+    def test_other_user_cannot_post_vote_edit(self):
+        """
+        未受邀用户直接 POST vote edit URL 时，原 vote 的 comment 和选择值不能被改
+        """
+        original_comment = self.vote.comment
+        original_choice_value = self.vote_choice.value
+        
+        self.client.login(username='other2', password='testpass123')
+        
+        response = self.client.post(reverse('poll_voteEdit', args=['private-poll-2', self.vote.id]), {
+            'vote_id': str(self.vote.id),
+            'comment': 'Hacked comment',
+            str(self.choice.id): str(self.choice_value.id),
+            'submit': 'Vote',
+        })
+        
+        self.vote.refresh_from_db()
+        self.assertEqual(self.vote.comment, original_comment)
+        
+        vote_choice = VoteChoice.objects.get(vote=self.vote, choice=self.choice)
+        self.assertEqual(vote_choice.value, original_choice_value)
+        
+        vote_count = Vote.objects.filter(poll=self.private_poll).count()
+        self.assertEqual(vote_count, 1)
+
+    def test_anonymous_cannot_post_vote_edit(self):
+        """
+        匿名用户直接 POST vote edit URL 时，原 vote 的 comment 和选择值不能被改
+        """
+        original_comment = self.vote.comment
+        original_choice_value = self.vote_choice.value
+        
+        response = self.client.post(reverse('poll_voteEdit', args=['private-poll-2', self.vote.id]), {
+            'vote_id': str(self.vote.id),
+            'comment': 'Hacked comment',
+            str(self.choice.id): str(self.choice_value.id),
+            'submit': 'Vote',
+        })
+        
+        self.vote.refresh_from_db()
+        self.assertEqual(self.vote.comment, original_comment)
+        
+        vote_choice = VoteChoice.objects.get(vote=self.vote, choice=self.choice)
+        self.assertEqual(vote_choice.value, original_choice_value)
+        
+        vote_count = Vote.objects.filter(poll=self.private_poll).count()
+        self.assertEqual(vote_count, 1)
+
+    def test_other_user_cannot_post_vote_delete(self):
+        """
+        未受邀用户直接 POST vote delete URL 时，Vote 不能被删除
+        """
+        vote_count_before = Vote.objects.filter(poll=self.private_poll).count()
+        self.assertEqual(vote_count_before, 1)
+        
+        self.client.login(username='other2', password='testpass123')
+        
+        response = self.client.post(reverse('poll_voteDelete', args=['private-poll-2', self.vote.id]), {
+            'Delete': 'Delete',
+        })
+        
+        vote_count_after = Vote.objects.filter(poll=self.private_poll).count()
+        self.assertEqual(vote_count_after, 1)
+        
+        vote = Vote.objects.filter(id=self.vote.id).first()
+        self.assertIsNotNone(vote)
+
+    def test_anonymous_cannot_post_vote_delete(self):
+        """
+        匿名用户直接 POST vote delete URL 时，Vote 不能被删除
+        """
+        vote_count_before = Vote.objects.filter(poll=self.private_poll).count()
+        self.assertEqual(vote_count_before, 1)
+        
+        response = self.client.post(reverse('poll_voteDelete', args=['private-poll-2', self.vote.id]), {
+            'Delete': 'Delete',
+        })
+        
+        vote_count_after = Vote.objects.filter(poll=self.private_poll).count()
+        self.assertEqual(vote_count_after, 1)
+        
+        vote = Vote.objects.filter(id=self.vote.id).first()
+        self.assertIsNotNone(vote)
+
+    def test_voter_can_post_vote_delete(self):
+        """
+        投票者可以删除自己的 vote（验证测试逻辑正确）
+        """
+        vote_count_before = Vote.objects.filter(poll=self.private_poll).count()
+        self.assertEqual(vote_count_before, 1)
+        
+        self.client.login(username='voter', password='testpass123')
+        
+        response = self.client.post(reverse('poll_voteDelete', args=['private-poll-2', self.vote.id]), {
+            'Delete': 'Delete',
+        })
+        
+        vote_count_after = Vote.objects.filter(poll=self.private_poll).count()
+        self.assertEqual(vote_count_after, 0)
 
 
 class PrivatePollCommentTest(TestCase):
