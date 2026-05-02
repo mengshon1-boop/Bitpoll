@@ -88,7 +88,7 @@ class Poll(models.Model):
             if request:
                 messages.error(request, _("Login required to vote."))
             return False
-        elif self.require_invitation and (not user.is_authenticated or not self.invitation_set.filter(user=user).exists()):
+        elif self.require_invitation and not self.is_owner(user) and (not user.is_authenticated or not self.invitation_set.filter(user=user).exists()):
             if request:
                 messages.error(request, _("You are not allowed to vote in this poll. You have to be invited"))
             return False
@@ -119,7 +119,29 @@ class Poll(models.Model):
             )
         return can_edit
 
+    def can_view(self, user: AbstractUser, request: Optional[HttpRequest] = None) -> bool:
+        """
+        Determine if the user is allowed to view this poll
+        
+        :param user: The user to check
+        :param request: The request object, if set an error message will be emitted
+        :return: True if user can view, False otherwise
+        """
+        if self.is_owner(user):
+            return True
+        if not self.require_invitation:
+            return True
+        if user.is_authenticated and self.invitation_set.filter(user=user).exists():
+            return True
+        if request:
+            messages.error(
+                request, _("You are not allowed to view this poll. You have to be invited.")
+            )
+        return False
+
     def can_watch(self, user: AbstractUser) -> bool:
+        if not self.can_view(user):
+            return False
         if self.can_vote(user) and self.show_results not in ('never', 'summary after vote', 'complete after vote'):
             # If the user can vote and the results are not restricted
             return True
