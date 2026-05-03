@@ -211,9 +211,11 @@
             {# TODO: Add legend for choice values #}
         </div>
 
+        {% if can_export %}
         <div class="pull-right">
             <a href="{% url 'poll_export_csv' poll.url %}">{% trans 'Export as CSV' %}</a>
         </div>
+        {% endif %}
 
         <br/><br/>{% if comments %}<h1 class="print-only">{% trans 'Comments' %}</h1>{% endif %}
         <div class="comments">

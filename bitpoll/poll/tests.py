@@ -285,6 +285,9 @@ class CSVExportTest(TestCase):
     def test_date_poll_csv_export(self):
         poll = self.create_date_poll()
         
+        choices = list(poll.ordered_choices)
+        self.assertEqual(len(choices), 2)
+        
         self.create_vote(
             poll, 
             self.voter1,
@@ -304,16 +307,36 @@ class CSVExportTest(TestCase):
         self.assertEqual(len(rows), 2)
         
         header = rows[0]
-        self.assertIn('Name', header)
-        self.assertIn('Comment', header)
-        self.assertIn('Datetime', header)
+        self.assertEqual(header[0], 'Name')
+        self.assertEqual(header[1], 'Comment')
+        self.assertEqual(header[2], 'Datetime')
+        
+        choice0_title = choices[0].get_title
+        choice1_title = choices[1].get_title
+        
+        self.assertIn(choice0_title, header)
+        self.assertIn('{} Comment'.format(choice0_title), header)
+        self.assertIn(choice1_title, header)
+        self.assertIn('{} Comment'.format(choice1_title), header)
+        
+        choice0_idx = header.index(choice0_title)
+        choice0_comment_idx = header.index('{} Comment'.format(choice0_title))
+        choice1_idx = header.index(choice1_title)
+        choice1_comment_idx = header.index('{} Comment'.format(choice1_title))
         
         data_row = rows[1]
         self.assertEqual(data_row[0], 'Voter One')
         self.assertEqual(data_row[1], 'Date poll comment')
+        self.assertEqual(data_row[choice0_idx], 'Yes')
+        self.assertEqual(data_row[choice0_comment_idx], 'First date comment')
+        self.assertEqual(data_row[choice1_idx], 'No')
+        self.assertEqual(data_row[choice1_comment_idx], 'Second date comment')
 
     def test_datetime_poll_csv_export(self):
         poll = self.create_datetime_poll()
+        
+        choices = list(poll.ordered_choices)
+        self.assertEqual(len(choices), 2)
         
         self.create_vote(
             poll, 
@@ -334,13 +357,30 @@ class CSVExportTest(TestCase):
         self.assertEqual(len(rows), 2)
         
         header = rows[0]
-        self.assertIn('Name', header)
-        self.assertIn('Comment', header)
-        self.assertIn('Datetime', header)
+        self.assertEqual(header[0], 'Name')
+        self.assertEqual(header[1], 'Comment')
+        self.assertEqual(header[2], 'Datetime')
+        
+        choice0_title = choices[0].get_title
+        choice1_title = choices[1].get_title
+        
+        self.assertIn(choice0_title, header)
+        self.assertIn('{} Comment'.format(choice0_title), header)
+        self.assertIn(choice1_title, header)
+        self.assertIn('{} Comment'.format(choice1_title), header)
+        
+        choice0_idx = header.index(choice0_title)
+        choice0_comment_idx = header.index('{} Comment'.format(choice0_title))
+        choice1_idx = header.index(choice1_title)
+        choice1_comment_idx = header.index('{} Comment'.format(choice1_title))
         
         data_row = rows[1]
         self.assertEqual(data_row[0], 'Voter One')
         self.assertEqual(data_row[1], 'DateTime poll comment')
+        self.assertEqual(data_row[choice0_idx], 'Yes')
+        self.assertEqual(data_row[choice0_comment_idx], 'First datetime comment')
+        self.assertEqual(data_row[choice1_idx], 'No')
+        self.assertEqual(data_row[choice1_comment_idx], 'Second datetime comment')
 
     def test_owner_can_export_always(self):
         poll = self.create_universal_poll(show_results='never')
