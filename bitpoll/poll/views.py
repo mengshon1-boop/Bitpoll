@@ -186,6 +186,15 @@ def poll(request, poll_url: str, export: bool=False):
             writer.writerow(row)
         return response
 
+    can_export = False
+    if current_poll.current_user_is_owner(request):
+        can_export = True
+    elif current_poll.show_results == 'complete':
+        can_export = True
+    elif current_poll.show_results == 'complete after vote':
+        if request.user.is_authenticated and Vote.objects.filter(poll=current_poll, user=request.user).exists():
+            can_export = True
+
     return TemplateResponse(request, "poll/poll.html", {
         'poll': current_poll,
         'matrix': matrix,
@@ -200,6 +209,7 @@ def poll(request, poll_url: str, export: bool=False):
         'comments': current_poll.comment_set.order_by('date_created'),
         'choice_values': ChoiceValue.objects.filter(poll=current_poll),
         'spam_challenge': create_anti_spam_challenge(current_poll.id),
+        'can_export': can_export,
     })
 
 
