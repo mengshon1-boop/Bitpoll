@@ -88,6 +88,11 @@
                     <i class="fa-solid fa-clock-o"></i>
                     <span class="content">{{ display_tz }}</span>
                 </li>
+            {% elif poll.type == 'date' %}
+                <li title="{% trans 'Date polls use fixed UTC timezone and cannot be changed' %}">
+                    <i class="fa-solid fa-clock-o"></i>
+                    <span class="content">UTC ({% trans 'Fixed for Date polls' %})</span>
+                </li>
             {% endif %}
         </ul>
         {% if  poll.description %}
