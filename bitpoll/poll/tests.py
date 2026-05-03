@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from unittest.mock import patch, MagicMock
 
-from bitpoll.poll.models import Poll, PollWatch
+from bitpoll.poll.models import Poll, PollWatch, Choice, ChoiceValue
 
 
 User = get_user_model()
@@ -242,41 +242,146 @@ class PollWatchNotificationTest(TestCase):
             type='universal',
             show_results='complete'
         )
-        from bitpoll.poll.models import ChoiceValue
         self.choice_value = ChoiceValue.objects.create(
             title='Yes',
             color='#00ff00',
             icon='check',
             poll=self.poll
         )
-
-    def test_unwatch_stops_notifications(self):
-        from bitpoll.poll.models import PollWatch, Vote, VoteChoice, Choice
-        from django.utils import timezone
-        
-        PollWatch.objects.create(poll=self.poll, user=self.user)
-        self.assertEqual(self.poll.pollwatch_set.count(), 1)
-        
-        PollWatch.objects.filter(poll=self.poll, user=self.user).delete()
-        self.assertEqual(self.poll.pollwatch_set.count(), 0)
-        
-        choice = Choice.objects.create(
+        self.choice = Choice.objects.create(
             text='Choice 1',
             poll=self.poll,
             sort_key=0
         )
+        self.watch_url = reverse('poll_watch', args=[self.poll.url])
+        self.vote_url = reverse('poll_vote', args=[self.poll.url])
+
+    def test_watch_state_sends_notification_on_new_vote(self):
+        from bitpoll.poll.models import PollWatch, Vote
         
-        vote = Vote.objects.create(
-            name='Test Voter',
-            poll=self.poll,
-            date_created=timezone.now(),
-            user=self.voter
-        )
+        PollWatch.objects.create(poll=self.poll, user=self.user)
+        self.assertEqual(self.poll.pollwatch_set.count(), 1)
         
-        VoteChoice.objects.create(
-            vote=vote,
-            choice=choice,
-            value=self.choice_value
-        )
+        with patch('bitpoll.poll.models.PollWatch.send') as mock_send:
+            response = self.client.post(self.vote_url, {
+                str(self.choice.id): str(self.choice_value.id),
+                'name': 'Test Voter',
+                'comment': '',
+            })
+            
+            self.assertEqual(mock_send.call_count, 1)
+            call_args = mock_send.call_args
+            self.assertEqual(call_args[1]['vote'].name, 'Test Voter')
+
+    def test_unwatch_stops_notifications_on_new_vote(self):
+        from bitpoll.poll.models import PollWatch, Vote
         
+        PollWatch.objects.create(poll=self.poll, user=self.user)
+        self.assertEqual(self.poll.pollwatch_set.count(), 1)
+        
+        self.client.login(username='testuser', password='testpass123')
+        response = self.client.post(self.watch_url)
         self.assertEqual(self.poll.pollwatch_set.count(), 0)
+        self.client.logout()
+        
+        self.client.login(username='voter', password='testpass123')
+        
+        with patch('bitpoll.poll.models.PollWatch.send') as mock_send:
+            response = self.client.post(self.vote_url, {
+                str(self.choice.id): str(self.choice_value.id),
+                'name': 'Test Voter',
+                'comment': '',
+            })
+            
+            self.assertEqual(mock_send.call_count, 0)
+
+    def test_send_mail_called_when_watching(self):
+        from django.core.mail import send_mail
+        
+        PollWatch.objects.create(poll=self.poll, user=self.user)
+        
+        with patch('bitpoll.poll.models.send_mail') as mock_send_mail:
+            response = self.client.post(self.vote_url, {
+                str(self.choice.id): str(self.choice_value.id),
+                'name': 'Test Voter',
+                'comment': '',
+            })
+            
+            self.assertEqual(mock_send_mail.call_count, 1)
+            call_args = mock_send_mail.call_args
+            self.assertIn('Test Poll', call_args[0][0])
+            self.assertIn(self.user.email, call_args[0][3])
+
+    def test_send_mail_not_called_after_unwatch(self):
+        from django.core.mail import send_mail
+        
+        PollWatch.objects.create(poll=self.poll, user=self.user)
+        
+        self.client.login(username='testuser', password='testpass123')
+        response = self.client.post(self.watch_url)
+        self.assertEqual(PollWatch.objects.count(), 0)
+        self.client.logout()
+        
+        with patch('bitpoll.poll.models.send_mail') as mock_send_mail:
+            response = self.client.post(self.vote_url, {
+                str(self.choice.id): str(self.choice_value.id),
+                'name': 'Test Voter 2',
+                'comment': '',
+            })
+            
+            self.assertEqual(mock_send_mail.call_count, 0)
+
+    def test_multiple_watchers_receive_notifications(self):
+        from django.core.mail import send_mail
+        
+        user2 = User.objects.create_user(
+            username='watcher2',
+            email='watcher2@example.com',
+            password='testpass123'
+        )
+        
+        PollWatch.objects.create(poll=self.poll, user=self.user)
+        PollWatch.objects.create(poll=self.poll, user=user2)
+        self.assertEqual(self.poll.pollwatch_set.count(), 2)
+        
+        with patch('bitpoll.poll.models.send_mail') as mock_send_mail:
+            response = self.client.post(self.vote_url, {
+                str(self.choice.id): str(self.choice_value.id),
+                'name': 'Test Voter',
+                'comment': '',
+            })
+            
+            self.assertEqual(mock_send_mail.call_count, 2)
+            email_recipients = [call[0][3] for call in mock_send_mail.call_args_list]
+            self.assertIn([self.user.email], email_recipients)
+            self.assertIn([user2.email], email_recipients)
+
+    def test_editing_vote_does_not_trigger_notification(self):
+        from django.core.mail import send_mail
+        from bitpoll.poll.models import Vote, VoteChoice
+        from django.utils import timezone
+        
+        PollWatch.objects.create(poll=self.poll, user=self.user)
+        
+        with patch('bitpoll.poll.models.send_mail') as mock_send_mail:
+            response = self.client.post(self.vote_url, {
+                str(self.choice.id): str(self.choice_value.id),
+                'name': 'Test Voter',
+                'comment': '',
+            })
+            self.assertEqual(mock_send_mail.call_count, 1)
+        
+        vote = Vote.objects.filter(poll=self.poll, name='Test Voter').first()
+        self.assertIsNotNone(vote)
+        
+        edit_url = reverse('poll_voteEdit', args=[self.poll.url, vote.id])
+        
+        with patch('bitpoll.poll.models.send_mail') as mock_send_mail:
+            response = self.client.post(edit_url, {
+                'vote_id': str(vote.id),
+                str(self.choice.id): str(self.choice_value.id),
+                'name': 'Test Voter Updated',
+                'comment': 'Updated comment',
+            })
+            
+            self.assertEqual(mock_send_mail.call_count, 0)
