@@ -28,11 +28,81 @@ from .forms import PollCopyForm, DateChoiceCreationForm, \
 from .models import Poll, Choice, ChoiceValue, Vote, VoteChoice, Comment, POLL_RESULTS, PollWatch
 from bitpoll.base.models import BitpollUser
 from bitpoll.invitations.models import Invitation
+from bitpoll.base.validators import validate_timezone
 
 from datetime import timedelta
 from decimal import Decimal
 from pytz import all_timezones, timezone
 from django.utils.dateparse import parse_datetime
+
+
+TIMEZONE_SESSION_KEY = 'display_timezone'
+
+
+def get_display_timezone(request, poll: Poll) -> str:
+    """
+    Get the timezone to use for displaying dates/times.
+    Priority:
+    1. For date-type polls: always UTC
+    2. If user is authenticated and poll.use_user_timezone: use user's timezone
+    3. If session has timezone selection: use session timezone
+    4. Otherwise: use poll's default timezone
+    """
+    if poll.type == 'date':
+        return 'UTC'
+    
+    if request.user.is_authenticated and poll.use_user_timezone:
+        return request.user.timezone
+    
+    session_tz = request.session.get(TIMEZONE_SESSION_KEY)
+    if session_tz:
+        try:
+            validate_timezone(session_tz)
+            return session_tz
+        except ValidationError:
+            pass
+    
+    return poll.timezone_name
+
+
+def get_display_timezone_no_date_utc(request, poll: Poll) -> str:
+    """
+    Get the timezone without the date-type special handling for UTC.
+    Used in templates for timezone tags.
+    """
+    if request.user.is_authenticated and poll.use_user_timezone:
+        return request.user.timezone
+    
+    session_tz = request.session.get(TIMEZONE_SESSION_KEY)
+    if session_tz:
+        try:
+            validate_timezone(session_tz)
+            return session_tz
+        except ValidationError:
+            pass
+    
+    return poll.timezone_name
+
+
+@require_POST
+def set_timezone(request, poll_url: str):
+    """
+    Handle timezone selection POST request.
+    Stores the selected timezone in session.
+    """
+    current_poll = get_object_or_404(Poll, url=poll_url)
+    timezone_name = request.POST.get('timezone', '')
+    
+    if timezone_name:
+        try:
+            validate_timezone(timezone_name)
+            request.session[TIMEZONE_SESSION_KEY] = timezone_name
+            request.session.modified = True
+            messages.success(request, _('Timezone changed to {}').format(timezone_name))
+        except ValidationError:
+            messages.error(request, _('Invalid timezone selected'))
+    
+    return redirect('poll', poll_url)
 
 
 def poll(request, poll_url: str, export: bool=False):
@@ -45,7 +115,8 @@ def poll(request, poll_url: str, export: bool=False):
     """
     current_poll = get_object_or_404(Poll, url=poll_url)
 
-    tz_activate(current_poll.get_tz_name(request.user))
+    display_tz = get_display_timezone(request, current_poll)
+    tz_activate(display_tz)
 
     poll_votes = Vote.objects.filter(poll=current_poll).select_related('user')
     if current_poll.sorting == Poll.ResultSorting.NAME:
@@ -181,6 +252,8 @@ def poll(request, poll_url: str, export: bool=False):
         'comments': current_poll.comment_set.order_by('date_created'),
         'choice_values': ChoiceValue.objects.filter(poll=current_poll),
         'spam_challenge': create_anti_spam_challenge(current_poll.id),
+        'current_timezone': display_tz,
+        'timezones': all_timezones,
     })
 
 
@@ -791,7 +864,8 @@ def vote(request, poll_url, vote_id=None):
         else:
             return redirect('poll', poll_url)
 
-    tz_activate(current_poll.get_tz_name(request.user))
+    display_tz = get_display_timezone(request, current_poll)
+    tz_activate(display_tz)
 
     if request.method == 'POST':
         vote_id = request.POST.get('vote_id', None)
@@ -937,8 +1011,10 @@ def vote(request, poll_url, vote_id=None):
         'page': 'Vote',
         'current_vote': current_vote,
         'timezone_warning': (request.user.is_authenticated and
-                             current_poll.get_tz_name(request.user) != request.user.timezone),
+                             display_tz != request.user.timezone),
         'choice_values': ChoiceValue.objects.filter(poll=current_poll),
+        'current_timezone': display_tz,
+        'timezones': all_timezones,
     })
 
 
