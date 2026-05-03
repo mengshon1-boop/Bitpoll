@@ -332,11 +332,14 @@ def watch(request, poll_url):
         return redirect('poll', poll_url)
 
     if current_poll.user_watches(request.user):
-        poll_watch = PollWatch.objects.get(poll=current_poll, user=request.user)
-        poll_watch.delete()
+        PollWatch.objects.filter(poll=current_poll, user=request.user).delete()
     else:
-        poll_watch = PollWatch(poll=current_poll, user=request.user)
-        poll_watch.save()
+        try:
+            with transaction.atomic():
+                poll_watch = PollWatch(poll=current_poll, user=request.user)
+                poll_watch.save()
+        except IntegrityError:
+            pass
     return redirect('poll', poll_url)
 
 
