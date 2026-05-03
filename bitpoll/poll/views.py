@@ -153,17 +153,36 @@ def poll(request, poll_url: str, export: bool=False):
             max_score = max(max_score_list)
 
     if export:
-        response = HttpResponse(content_type='text/csv')
+        if not current_poll.current_user_is_owner(request):
+            if current_poll.show_results in ("never", "summary", "summary after vote"):
+                return HttpResponseForbidden(_("You are not allowed to export the results of this poll."))
+            elif current_poll.show_results == "complete after vote" \
+                    and (request.user.is_anonymous or not Vote.objects.filter(poll=current_poll, user=request.user).exists()):
+                return HttpResponseForbidden(_("You are not allowed to export the results of this poll."))
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
         response['Content-Disposition'] = 'attachment; filename="poll.csv"'
         writer = csv.writer(response)
-        a = [choice.get_title for choice in current_poll.ordered_choices]
-        row = ['Name', 'Datetime']
-        row.extend(a)
-        writer.writerow(row)
+        
+        choices = current_poll.ordered_choices
+        header = ['Name', 'Comment', 'Datetime']
+        for choice in choices:
+            header.append(choice.get_title)
+            header.append('{} Comment'.format(choice.get_title))
+        writer.writerow(header)
+        
         for vote, votechoices in zip(poll_votes, vote_choice_matrix):
-            row = [vote.display_name if not current_poll.hide_participants or current_poll.current_user_is_owner(request) else _('Hidden')]
-            row.append(vote.date_created.isoformat(timespec='seconds'))
-            row.extend([choice['value'].title if choice and choice['value'] else '' for choice in votechoices])
+            display_name = vote.display_name if not current_poll.hide_participants or current_poll.current_user_is_owner(request) else _('Hidden')
+            row = [display_name, vote.comment, vote.date_created.isoformat(timespec='seconds')]
+            for votechoice in votechoices:
+                if votechoice and votechoice['value']:
+                    row.append(votechoice['value'].title)
+                else:
+                    row.append('')
+                if votechoice and votechoice['comment']:
+                    row.append(votechoice['comment'])
+                else:
+                    row.append('')
             writer.writerow(row)
         return response
 
