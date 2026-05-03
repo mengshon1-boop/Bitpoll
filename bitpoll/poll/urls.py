@@ -9,6 +9,7 @@ urlpatterns = [
     re_path(r'^([a-zA-Z0-9_\-]+)/comment/(\d+)/edit/$', views.comment, name='poll_comment_edit'),
     re_path(r'^([a-zA-Z0-9_\-]+)/comment/(\d+)/delete/$', views.delete_comment, name='poll_deleteComment'),
     re_path(r'^([a-zA-Z0-9_\-]+)/watch/$', views.watch, name='poll_watch'),
+    re_path(r'^([a-zA-Z0-9_\-]+)/timezone/$', views.set_timezone, name='poll_set_timezone'),
     re_path(r'^([a-zA-Z0-9_\-]+)/settings/$', views.settings, name='poll_settings'),
 
     re_path(r'^([a-zA-Z0-9_\-]+)/edit/choices/$', views.edit_choice, name='poll_editChoice'),

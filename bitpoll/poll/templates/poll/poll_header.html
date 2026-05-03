@@ -2,7 +2,8 @@
 {% load markdownify %}
 {% load poll_filter poll_permissions poll_watched%}
 {% load tz %}
-{% timezone poll|get_tz_name_no_date_utc:request.user %}
+{% get_display_timezone poll as display_tz %}
+{% timezone display_tz %}
 <header class="poll">
     <div class="container">
         <div class="poll-actions">
@@ -65,6 +66,29 @@
                     <li title="{% trans 'Empty choices forbidden' %}"><i class="fa-solid fa-ban"></i>
                         <span class="content">{% trans 'Empty choices forbidden' %}</span></li>
                 {% endif %}
+            {% if poll.type == 'datetime' and timezones %}
+                <li title="{% trans 'Current timezone' %}: {{ display_tz }}">
+                    <i class="fa-solid fa-clock-o"></i>
+                    <span class="content">
+                        <form class="form-inline" action="{% url 'poll_set_timezone' poll.url %}" method="post" style="display: inline;">
+                            {% csrf_token %}
+                            <select name="timezone" onchange="this.form.submit()" class="form-control input-sm" style="width: auto; display: inline; padding: 2px 6px; height: 24px; font-size: 12px;">
+                                {% for tz in timezones %}
+                                    <option value="{{ tz }}" {% if tz == display_tz %}selected{% endif %}>{{ tz }}</option>
+                                {% endfor %}
+                            </select>
+                            <noscript>
+                                <button type="submit" class="btn btn-default btn-xs">{% trans 'Change' %}</button>
+                            </noscript>
+                        </form>
+                    </span>
+                </li>
+            {% elif poll.type == 'datetime' %}
+                <li title="{% trans 'Current timezone' %}: {{ display_tz }}">
+                    <i class="fa-solid fa-clock-o"></i>
+                    <span class="content">{{ display_tz }}</span>
+                </li>
+            {% endif %}
         </ul>
         {% if  poll.description %}
             <div class="description">
